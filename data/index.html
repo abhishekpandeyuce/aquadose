@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AquaDose</title>
+  <link rel="stylesheet" href="/style.css">
+  <!-- Chart.js via CDN; requires internet. If offline, copy chart.umd.min.js to /data/ and update src below. -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
+  <script src="/app.js" defer></script>
+  <style>
+    .toast {
+      display: none;
+      position: fixed; bottom: 20px; right: 20px;
+      padding: 10px 20px; border-radius: 8px;
+      font-weight: 600; z-index: 9999; font-size: .9rem;
+    }
+    .toast-ok  { background: #14532d; color: #4ade80; border: 1px solid #4ade80; }
+    .toast-err { background: #7f1d1d; color: #f87171; border: 1px solid #f87171; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <header>
+    <h1>🐠 AquaDose</h1>
+    <span id="header-time" style="color:var(--muted);font-size:.85rem"></span>
+  </header>
+
+  <!-- Nav tabs -->
+  <nav>
+    <button data-tab="dashboard" onclick="showTab('dashboard')">Dashboard</button>
+    <button data-tab="pumps"     onclick="showTab('pumps')">Pumps</button>
+    <button data-tab="schedules" onclick="showTab('schedules')">Schedules</button>
+    <button data-tab="logs"      onclick="showTab('logs')">Logs</button>
+    <button data-tab="settings"  onclick="showTab('settings')">Settings</button>
+  </nav>
+
+  <main>
+
+    <!-- ══════════════ DASHBOARD ══════════════ -->
+    <div id="tab-dashboard" class="tab-panel">
+
+      <!-- Alert banner -->
+      <div id="temp-alert-banner"></div>
+
+      <!-- Status cards -->
+      <div class="grid-3 mt-14">
+        <div class="card stat-card">
+          <div class="stat-label">WiFi Signal</div>
+          <div class="stat-value" id="stat-rssi">—</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Uptime</div>
+          <div class="stat-value" id="stat-uptime">—</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Time (IST)</div>
+          <div class="stat-value" id="stat-time">—</div>
+        </div>
+      </div>
+
+      <!-- Temperature widget -->
+      <div class="card mt-14">
+        <div class="section-header">
+          <h2>Temperature</h2>
+        </div>
+        <div id="temp-widget">
+          <div id="temp-current">—</div>
+          <div class="temp-meta">
+            <div>Min: <strong id="temp-min-val">—</strong></div>
+            <div>Max: <strong id="temp-max-val">—</strong></div>
+          </div>
+        </div>
+        <div id="temp-chart-wrap">
+          <canvas id="temp-chart" height="120"></canvas>
+        </div>
+      </div>
+
+      <!-- Next scheduled dose -->
+      <div class="card mt-14">
+        <div class="section-header"><h2>Next Scheduled Dose</h2></div>
+        <p id="next-dose" class="text-muted">—</p>
+      </div>
+
+      <!-- Manual dose controls -->
+      <div class="card mt-14">
+        <div class="section-header">
+          <h2>Manual Dose</h2>
+          <span class="text-muted" style="font-size:.8rem">Drag slider → click Dose</span>
+        </div>
+        <div id="dose-controls"></div>
+      </div>
+
+      <!-- Recent dose history -->
+      <div class="card mt-14">
+        <div class="section-header"><h2>Recent Doses</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Timestamp</th><th>Pump</th><th>Volume</th><th>Duration</th></tr>
+            </thead>
+            <tbody id="recent-dose-tbody">
+              <tr><td colspan="4" class="empty-msg">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div><!-- /dashboard -->
+
+
+    <!-- ══════════════ PUMPS ══════════════ -->
+    <div id="tab-pumps" class="tab-panel">
+      <div class="section-header mt-14">
+        <h2>Pump Management</h2>
+        <button class="btn btn-primary" onclick="openAddPump()">+ Add Pump</button>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Name</th><th>GPIO</th><th>Cal Factor</th><th>Daily Dosed</th><th>State</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="pumps-tbody">
+              <tr><td colspan="7" class="empty-msg">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card mt-14" style="font-size:.85rem;color:var(--muted);line-height:1.8">
+        <strong style="color:var(--text)">GPIO assignments (ULN2003):</strong><br>
+        GPIO 15 → IN1 &nbsp;|&nbsp; GPIO 4 → IN2 &nbsp;|&nbsp; GPIO 5 → IN3 &nbsp;|&nbsp; GPIO 18 → IN4<br>
+        GPIO 19 → IN5 &nbsp;|&nbsp; GPIO 21 → IN6 &nbsp;|&nbsp; GPIO 22 → IN7 &nbsp;|&nbsp; GPIO 23 → IN8
+      </div>
+    </div><!-- /pumps -->
+
+
+    <!-- ══════════════ SCHEDULES ══════════════ -->
+    <div id="tab-schedules" class="tab-panel">
+      <div class="section-header mt-14">
+        <h2>Dose Schedules</h2>
+        <button class="btn btn-primary" onclick="openAddSchedule()">+ Add Schedule</button>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Pump</th><th>Volume</th><th>Time</th><th>Days</th><th>State</th><th>Type</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="sched-tbody">
+              <tr><td colspan="7" class="empty-msg">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div><!-- /schedules -->
+
+
+    <!-- ══════════════ LOGS ══════════════ -->
+    <div id="tab-logs" class="tab-panel">
+      <div class="section-header mt-14">
+        <h2>Logs</h2>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost btn-sm" onclick="exportCsv('dose')">Export Dose CSV</button>
+          <button class="btn btn-ghost btn-sm" onclick="exportCsv('temp')">Export Temp CSV</button>
+        </div>
+      </div>
+      <div class="sub-tabs">
+        <button class="sub-tab-btn active" data-log="dose"   onclick="renderLogs('dose')">Dose Log</button>
+        <button class="sub-tab-btn"        data-log="temp"   onclick="renderLogs('temp')">Temperature Log</button>
+        <button class="sub-tab-btn"        data-log="errors" onclick="renderLogs('errors')">Errors</button>
+      </div>
+      <div class="card">
+        <div id="log-content"><p class="empty-msg">Loading…</p></div>
+      </div>
+    </div><!-- /logs -->
+
+
+    <!-- ══════════════ SETTINGS ══════════════ -->
+    <div id="tab-settings" class="tab-panel">
+      <div class="mt-14">
+
+        <!-- System settings -->
+        <div class="card">
+          <h2 style="margin-bottom:16px">System</h2>
+          <div class="form-group">
+            <label>System Name</label>
+            <input id="set-name" type="text" maxlength="31">
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label>Max Daily Dose (mL per pump)</label>
+              <input id="set-max-dose" type="number" min="0" step="0.5">
+            </div>
+            <div class="form-group">
+              <label>Delay Between Pumps (sec)</label>
+              <input id="set-delay" type="number" min="0">
+            </div>
+          </div>
+        </div>
+
+        <!-- NTP -->
+        <div class="card mt-14">
+          <h2 style="margin-bottom:16px">NTP / Time</h2>
+          <div class="form-group">
+            <label>NTP Server</label>
+            <input id="set-ntp" type="text">
+          </div>
+          <p class="text-muted">Timezone: IST (UTC+5:30) — fixed in firmware</p>
+        </div>
+
+        <!-- Temperature -->
+        <div class="card mt-14">
+          <h2 style="margin-bottom:16px">Temperature Sensor (DS18B20)</h2>
+          <div class="form-group">
+            <label>
+              <div class="toggle">
+                <input id="set-temp-enabled" type="checkbox">
+                Enable DS18B20 temperature sensor (GPIO 32)
+              </div>
+            </label>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label>Unit</label>
+              <select id="set-temp-unit">
+                <option value="C">Celsius (°C)</option>
+                <option value="F">Fahrenheit (°F)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Sampling Interval (sec)</label>
+              <input id="set-temp-interval" type="number" min="5" max="600">
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label>Alert Min (°C)</label>
+              <input id="set-temp-min" type="number" step="0.5">
+            </div>
+            <div class="form-group">
+              <label>Alert Max (°C)</label>
+              <input id="set-temp-max" type="number" step="0.5">
+            </div>
+          </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="card mt-14">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+            <button class="btn btn-ghost"   onclick="reconfigureWifi()">Reconfigure WiFi</button>
+            <a href="/update" class="btn btn-ghost" target="_blank">Firmware OTA</a>
+            <button class="btn btn-danger"  onclick="factoryReset()"
+                    style="margin-left:auto">Factory Reset</button>
+          </div>
+        </div>
+
+      </div>
+    </div><!-- /settings -->
+
+  </main>
+</div><!-- /app -->
+
+<!-- Toast notification -->
+<div id="toast" class="toast"></div>
+
+<!-- ══ Pump modal ══ -->
+<div id="pump-modal" class="modal-overlay">
+  <div class="modal">
+    <h3 id="pump-modal-title">Add Pump</h3>
+    <div class="form-group">
+      <label>Name</label>
+      <input id="pump-name" type="text" maxlength="23" placeholder="e.g. Potassium">
+    </div>
+    <div class="form-group">
+      <label>GPIO (ULN2003 input)</label>
+      <select id="pump-gpio">
+        <option value="15">GPIO 15 (IN1)</option>
+        <option value="4">GPIO 4 (IN2)</option>
+        <option value="5">GPIO 5 (IN3)</option>
+        <option value="18">GPIO 18 (IN4)</option>
+        <option value="19">GPIO 19 (IN5)</option>
+        <option value="21">GPIO 21 (IN6)</option>
+        <option value="22">GPIO 22 (IN7)</option>
+        <option value="23">GPIO 23 (IN8)</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Calibration Factor (mL/s) — set after calibration</label>
+      <input id="pump-cal" type="number" step="0.0001" min="0.001" value="1.0">
+    </div>
+    <div class="form-group">
+      <label>
+        <div class="toggle">
+          <input id="pump-enabled" type="checkbox" checked>
+          Enabled
+        </div>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost"   onclick="closeModal('pump-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="savePump()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ Calibration modal ══ -->
+<div id="cal-modal" class="modal-overlay">
+  <div class="modal">
+    <h3>Calibrate: <span id="cal-pump-name"></span></h3>
+    <p class="text-muted" style="margin-bottom:12px">
+      1. Place outlet in a measuring cylinder.<br>
+      2. Click <strong>Start</strong> — pump runs and timer counts.<br>
+      3. Click <strong>Stop</strong>, read the volume, enter it below.
+    </p>
+    <div id="cal-timer">0.0 s</div>
+    <div style="display:flex;gap:10px;justify-content:center;margin:16px 0">
+      <button id="cal-start-btn" class="btn btn-success" onclick="startCal()">▶ Start</button>
+      <button id="cal-stop-btn"  class="btn btn-warn"    onclick="stopCal()" style="display:none">⏹ Stop</button>
+    </div>
+    <div id="cal-save-row" style="display:none">
+      <div class="form-group">
+        <label>Measured Volume (mL)</label>
+        <input id="cal-measured" type="number" step="0.1" min="0.1" placeholder="e.g. 12.5">
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost"   onclick="closeModal('cal-modal')">Cancel</button>
+        <button class="btn btn-primary" onclick="saveCal()">Save Calibration</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ Schedule modal ══ -->
+<div id="sched-modal" class="modal-overlay">
+  <div class="modal">
+    <h3 id="sched-modal-title">Add Schedule</h3>
+    <div class="form-group">
+      <label>Pump</label>
+      <select id="sched-pump"></select>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>Volume (mL)</label>
+        <input id="sched-vol" type="number" step="0.1" min="0.1">
+      </div>
+      <div class="form-group">
+        <label>Time</label>
+        <div style="display:flex;gap:6px">
+          <input id="sched-hour" type="number" min="0" max="23" style="width:60px" placeholder="HH">
+          <span style="line-height:38px;color:var(--muted)">:</span>
+          <input id="sched-min"  type="number" min="0" max="59" style="width:60px" placeholder="MM">
+        </div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Days (tap to toggle)</label>
+      <div id="sched-days" class="days-grid"></div>
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>
+          <div class="toggle">
+            <input id="sched-enabled" type="checkbox" checked>
+            Enabled
+          </div>
+        </label>
+      </div>
+      <div class="form-group">
+        <label>
+          <div class="toggle">
+            <input id="sched-onetime" type="checkbox">
+            One-time (auto-disables after firing)
+          </div>
+        </label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost"   onclick="closeModal('sched-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSchedule()">Save</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
